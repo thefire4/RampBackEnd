@@ -146,7 +146,7 @@ def _import_saved_file(
         summary.project_fields_updated = apply_project_details(project, details)
 
     if import_bom and path.suffix.lower() in {".xlsx", ".xlsm", ".csv", ".xltx", ".xltm"}:
-        summary.bom = import_bom_from_file(path, project, file_name=file_name)
+        summary.bom = import_bom_from_file(path, project, file_name=file_name, allow_missing=True)
 
     if import_measurements and path.suffix.lower() in {
         ".xlsx",
@@ -163,6 +163,8 @@ def _import_saved_file(
         file_name=file_name,
         file_path=str(path.resolve()),
         file_type=path.suffix.lower().lstrip("."),
+        has_bom=bool(summary.bom and summary.bom.materials_created),
+        has_measurements=bool(summary.measurements and summary.measurements.points_created),
     )
     db.session.add(file_record)
     db.session.flush()
@@ -204,8 +206,10 @@ def _import_saved_file(
                 file_name=f"{secure_filename(image.sheet) or 'sheet'}_{index}{image.extension}",
                 file_path=str(target.resolve()), file_type=image.mimetype,
                 source_sheet=image.sheet, source_file_id=file_record.id,
+                has_illustrations=True,
             ))
             summary.images_created += 1
+        file_record.has_illustrations = summary.images_created > 0
         sync_project_tasks(project.id)
         db.session.commit()
     except Exception:
