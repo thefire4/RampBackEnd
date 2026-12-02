@@ -531,7 +531,7 @@ def delete_project(project_id: int):
 
     _delete_optional_project_rows(
         project_id,
-        ("tasks", "project_tasks", "comments", "project_users"),
+        ("follow_ups", "tasks", "project_tasks", "comments", "project_users"),
     )
     if file_ids:
         ValueSource.query.filter(

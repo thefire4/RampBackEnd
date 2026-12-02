@@ -16,6 +16,7 @@ VALID_ENTITY_TYPES = {
     "measurement",
     "file",
     "comment",
+    "follow_up",
 }
 
 def _serialize_value(value):
