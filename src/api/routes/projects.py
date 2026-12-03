@@ -76,6 +76,12 @@ PROJECT_FIELDS = {
     "designer": 100,
     "weight": 100,
     "description": 1000,
+    "production_po_quantity": 20,
+}
+PLANNING_NUMBER_FIELDS = {
+    "cost_per_unit",
+    "material_yield",
+    "production_po_quantity",
 }
 PROJECT_STATUSES = {"blocked", "in progress", "finished"}
 IMAGE_EXTENSIONS = {
@@ -126,6 +132,29 @@ def _bom_counts_query():
     )
 
 
+def _project_costs_query():
+    line_cost = (
+        ProjectMaterial.material_yield
+        * func.coalesce(
+            ProjectMaterial.production_po_quantity,
+            Project.production_po_quantity,
+        )
+        * ProjectMaterial.cost_per_unit
+    )
+    return (
+        db.session.query(
+            ProjectColor.project_id.label("project_id"),
+            func.count(ProjectMaterial.id).label("line_count"),
+            func.count(line_cost).label("costed_line_count"),
+            func.sum(line_cost).label("total_cost"),
+        )
+        .join(ProjectMaterial, ProjectMaterial.colorway_id == ProjectColor.id)
+        .join(Project, Project.id == ProjectColor.project_id)
+        .group_by(ProjectColor.project_id)
+        .subquery()
+    )
+
+
 def _completeness(total: int, missing: int) -> dict:
     return {
         "total_bom_lines": total,
@@ -151,6 +180,17 @@ def _validate_project_changes(changes: dict) -> Tuple[Optional[dict], Optional[s
 
     normalized = {}
     for field, value in changes.items():
+        if field == "production_po_quantity":
+            if value is None:
+                normalized[field] = None
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None, "production_po_quantity must be a number of 0 or more, or null."
+            quantity = float(value)
+            if not math.isfinite(quantity) or quantity < 0:
+                return None, "production_po_quantity must be a number of 0 or more, or null."
+            normalized[field] = quantity
+            continue
         if field == "project_date":
             if value is None or value == "":
                 normalized[field] = None
@@ -196,6 +236,10 @@ def _material_payload(material: ProjectMaterial) -> dict:
         "supplier": material.supplier,
         "supplier_contact": material.supplier_contact,
         "quantity": material.quantity,
+        "material_yield": material.material_yield,
+        "cost_per_unit": material.cost_per_unit,
+        "production_po_quantity": material.production_po_quantity,
+        **_material_planning_totals(material),
         "location": material.location,
         "article_no": material.article_no,
         "material_size": material.material_size,
@@ -212,6 +256,45 @@ def _material_payload(material: ProjectMaterial) -> dict:
         "sourcing_status": material.sourcing_status,
         "approvals_needed": material.approvals_needed,
     }
+
+
+def _material_planning_totals(material: ProjectMaterial) -> dict:
+    project_quantity = material.colorway.project.production_po_quantity
+    effective_quantity = (
+        material.production_po_quantity
+        if material.production_po_quantity is not None
+        else project_quantity
+    )
+    total_required = (
+        material.material_yield * effective_quantity
+        if material.material_yield is not None and effective_quantity is not None
+        else None
+    )
+    total_cost = (
+        total_required * material.cost_per_unit
+        if total_required is not None and material.cost_per_unit is not None
+        else None
+    )
+    return {
+        "effective_production_po_quantity": effective_quantity,
+        "total_required": total_required,
+        "total_cost": total_cost,
+    }
+
+
+def _project_total_cost(project: Project) -> Optional[float]:
+    materials = [
+        material
+        for colorway in project.colorways
+        for material in colorway.materials
+    ]
+    if not materials:
+        return 0.0
+
+    totals = [_material_planning_totals(material)["total_cost"] for material in materials]
+    if any(total is None for total in totals):
+        return None
+    return sum(totals)
 
 
 def _material_status(material: ProjectMaterial) -> str:
@@ -335,15 +418,15 @@ def _validate_material_changes(
             normalized[field] = value
             continue
 
-        if field == "quantity":
+        if field in PLANNING_NUMBER_FIELDS | {"quantity"}:
             if value is None:
                 normalized[field] = None
                 continue
             if isinstance(value, bool) or not isinstance(value, (int, float)):
-                return None, "Quantity must be a number of 0 or more."
+                return None, f"{field} must be a number of 0 or more, or null."
             quantity = float(value)
             if not math.isfinite(quantity) or quantity < 0:
-                return None, "Quantity must be a number of 0 or more."
+                return None, f"{field} must be a number of 0 or more, or null."
             normalized[field] = quantity
             continue
 
@@ -400,16 +483,27 @@ def _bom_line_response(material: ProjectMaterial, project_id: int):
 @login_required
 def get_projects():
     bom_counts = _bom_counts_query()
+    project_costs = _project_costs_query()
     total_lines = func.coalesce(bom_counts.c.total, 0)
     missing_lines = func.coalesce(bom_counts.c.missing, 0)
+    total_cost = case(
+        (project_costs.c.project_id.is_(None), 0.0),
+        (
+            project_costs.c.costed_line_count == project_costs.c.line_count,
+            project_costs.c.total_cost,
+        ),
+        else_=None,
+    )
 
     query = (
         db.session.query(
             Project,
             total_lines,
             missing_lines,
+            total_cost,
         )
         .outerjoin(bom_counts, bom_counts.c.project_id == Project.id)
+        .outerjoin(project_costs, project_costs.c.project_id == Project.id)
     )
 
     archived = request.args.get("archived", "false").strip().lower()
@@ -469,13 +563,15 @@ def get_projects():
                     project.project_date.isoformat()
                     if project.project_date else None
                 ),
+                "production_po_quantity": project.production_po_quantity,
+                "total_cost": total_cost_value,
                 "created_at": (
                     project.created_at.isoformat()
                     if project.created_at else None
                 ),
                 **_completeness(int(total), int(missing)),
             }
-            for project, total, missing in rows
+            for project, total, missing, total_cost_value in rows
         ]
     }), 200
 
@@ -712,6 +808,15 @@ def update_project(project_id: int):
 
     for field, value in normalized.items():
         setattr(project, field, value)
+        if field == "production_po_quantity":
+            record_source(
+                project_id,
+                "project",
+                project.id,
+                field,
+                kind="manual",
+                user_id=current_user.id,
+            )
     db.session.commit()
 
     total, missing = _project_bom_counts(project_id)
@@ -733,11 +838,32 @@ def create_project():
     if not name:
         return jsonify({"error": "Project name is required."}), 400
 
-    project = Project(name=name, status=data.get("status") or "in progress")
+    planning_values = {}
+    if "production_po_quantity" in data:
+        planning_values, error = _validate_project_changes(
+            {"production_po_quantity": data["production_po_quantity"]}
+        )
+        if error:
+            return jsonify({"error": error}), 400
+
+    project = Project(
+        name=name,
+        status=data.get("status") or "in progress",
+        **planning_values,
+    )
     db.session.add(project)
     db.session.flush()
     for field in ("name", "status"):
         record_source(project.id, "project", project.id, field, kind="manual", user_id=current_user.id)
+    if "production_po_quantity" in planning_values:
+        record_source(
+            project.id,
+            "project",
+            project.id,
+            "production_po_quantity",
+            kind="manual",
+            user_id=current_user.id,
+        )
     db.session.commit()
     return jsonify({"project": _project_payload(project)}), 201
 
@@ -969,6 +1095,8 @@ def _project_payload(project: Project) -> dict:
         "designer": project.designer,
         "weight": project.weight,
         "description": project.description,
+        "production_po_quantity": project.production_po_quantity,
+        "total_cost": _project_total_cost(project),
         "archived": project.archived,
     }
 
@@ -1062,7 +1190,16 @@ def update_values(project_id, material_id=None, point_id=None):
         sync_project_tasks(project_id)
         db.session.commit()
         return project_dashboard(project_id)
-    from datetime import date
+    if kind == "project":
+        normalized, error = _validate_project_changes(data)
+        if error:
+            return jsonify(error=error), 400
+        for field, value in normalized.items():
+            setattr(project, field, value)
+            record_source(project_id, kind, project.id, field, kind="manual", user_id=current_user.id)
+        db.session.commit()
+        return project_dashboard(project_id)
+
     try:
         for field, value in data.items():
             column = entity.__table__.columns[field]

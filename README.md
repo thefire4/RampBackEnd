@@ -33,10 +33,18 @@ Run `SQL_Setup.sql` in MySQL to create the database and tables.
   null) are also editable. Every BOM line returns a calculated status: `Incomplete`,
   `Received`, `In Transit`, `Awaiting customer`, or `BTU Sourcing`, in that
   precedence order.
+- Material planning fields are editable on BOM lines: `material_yield`,
+  `cost_per_unit`, and an optional `production_po_quantity` override. Projects
+  have a default `production_po_quantity`, which can be set on project creation
+  or updated through PATCH. These inputs must be finite numbers of 0 or greater,
+  or null. BOM responses calculate
+  `total_required` and `total_cost` from the effective PO quantity; project
+  responses include `total_cost`, which is null while any line lacks inputs
+  needed for its cost.
 - `PATCH /api/projects/<project_id>` updates project details. It accepts
   `name`, `stage` (or `status`), `style_no`, `po_no`, `project_date`, `customer`,
   `size_range`, `season`, `fabric_yarn`, `designer`, `weight`, and
-  `description`; dates use `YYYY-MM-DD`.
+  `description`, plus `production_po_quantity`; dates use `YYYY-MM-DD`.
 - `POST /api/projects/<project_id>/bom-lines` creates a line; include the project's
   `colorway_id` and any BOM fields in the JSON body.
 - `DELETE /api/bom-lines/<line_id>` deletes a line.
@@ -65,4 +73,5 @@ delete records old and new values in `project_change_log` and returns the update
 `migrations/004_vendors.sql`, and `migrations/005_tasks.sql` if they have not
 already been applied, plus `migrations/009_bom_line_category.sql` for BOM line
 categories and `migrations/010_bom_line_tracking.sql` for tracking and received
-fields. For a fresh database, use `SQL_Setup.sql`.
+fields, plus `migrations/011_material_cost_planning.sql` for material quantity
+and cost planning. For a fresh database, use `SQL_Setup.sql`.

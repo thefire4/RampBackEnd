@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS projects (
     designer VARCHAR(100),
     weight VARCHAR(100),
     description VARCHAR(1000),
+    production_po_quantity DOUBLE NULL,
     archived BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -91,6 +92,9 @@ CREATE TABLE IF NOT EXISTS project_materials (
     supplier VARCHAR(100),
     supplier_contact VARCHAR(255),
     quantity DOUBLE,
+    material_yield DOUBLE NULL,
+    cost_per_unit DOUBLE NULL,
+    production_po_quantity DOUBLE NULL,
     location VARCHAR(1000),
     article_no VARCHAR(100),
     material_size VARCHAR(50),

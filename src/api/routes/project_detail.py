@@ -16,6 +16,7 @@ from src.api.routes.projects import (
     _material_payload,
     _missing_bom_count,
     _project_bom_counts,
+    _project_total_cost,
     _upload_dir,
     project_source_payload,
 )
@@ -61,6 +62,8 @@ def _project_payload(project):
         "designer": project.designer,
         "weight": project.weight,
         "style_description": project.description,
+        "production_po_quantity": project.production_po_quantity,
+        "total_cost": _project_total_cost(project),
         "created_at": _iso(getattr(project, "created_at", None)),
     }
 

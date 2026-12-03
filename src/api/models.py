@@ -37,6 +37,7 @@ class Project(db.Model):
     designer = db.Column(db.String(100))
     weight = db.Column(db.String(100))
     description = db.Column(db.String(1000))
+    production_po_quantity = db.Column(db.Float)
     created_at = db.Column(db.DateTime, server_default=db.func.now())
     archived = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
@@ -114,6 +115,9 @@ class ProjectMaterial(db.Model):
     supplier = db.Column(db.String(100))
     supplier_contact = db.Column(db.String(255))
     quantity = db.Column(db.Float)
+    material_yield = db.Column(db.Float)
+    cost_per_unit = db.Column(db.Float)
+    production_po_quantity = db.Column(db.Float)
     location = db.Column(db.String(1000))
     article_no = db.Column(db.String(100))
     material_size = db.Column(db.String(50))
