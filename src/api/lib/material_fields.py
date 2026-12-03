@@ -7,6 +7,7 @@ from typing import Optional
 
 # Canonical field -> header text variants (normalized before match).
 SOURCING_STATUSES = ("awaiting", "delayed", "in stock")
+BOM_CATEGORIES = ("Fabrics", "Zippers", "Trims", "Packaging")
 
 BOM_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "name": (
