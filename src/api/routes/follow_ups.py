@@ -1,12 +1,15 @@
 """Project follow-ups and transactional, field-level audit history."""
+from datetime import datetime, timezone
+import re
+
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
 from src.api.extensions import db
-from src.api.models import FollowUp, Project, ProjectChangeLog
+from src.api.models import FollowUp, Project, ProjectChangeLog, Task
 
 follow_ups_bp = Blueprint("follow_ups", __name__)
-FIELDS = ("asked_to", "question", "reply")
+FIELDS = ("asked_to", "question", "reply", "task_id", "remind_at")
 
 
 def _payload(follow_up):
@@ -14,12 +17,13 @@ def _payload(follow_up):
         "id": follow_up.id,
         "project_id": follow_up.project_id,
         **{field: getattr(follow_up, field) for field in FIELDS},
+        "remind_at": follow_up.remind_at.isoformat() if follow_up.remind_at else None,
         "created_at": follow_up.created_at.isoformat(),
         "updated_at": follow_up.updated_at.isoformat(),
     }
 
 
-def _validate(body, creating=False):
+def _validate(body, *, project_id, creating=False):
     if not isinstance(body, dict) or not body:
         return None, "Provide follow-up fields as a non-empty JSON object."
     if set(body) - set(FIELDS):
@@ -28,6 +32,31 @@ def _validate(body, creating=False):
         return None, "asked_to and question are required."
     values = {}
     for field, value in body.items():
+        if field in {"task_id", "remind_at"}:
+            if value is None:
+                values[field] = None
+            elif field == "task_id":
+                if isinstance(value, bool) or not isinstance(value, int):
+                    return None, "task_id must be an integer or null."
+                task = db.session.get(Task, value)
+                if task is None or task.project_id != project_id:
+                    return None, "Task not found for this project."
+                values[field] = value
+            else:
+                error = "remind_at must be an ISO date and time (YYYY-MM-DDTHH:MM[:SS], optional UTC offset) or null."
+                if not isinstance(value, str) or not re.fullmatch(
+                    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?", value
+                ):
+                    return None, error
+                try:
+                    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                    # Store UTC without tzinfo for MySQL DATETIME; unzoned input is UTC.
+                    if parsed.tzinfo is not None:
+                        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+                except (ValueError, OverflowError):
+                    return None, error
+                values[field] = parsed
+            continue
         if field == "reply" and value is None:
             values[field] = None
             continue
@@ -54,8 +83,8 @@ def _log(follow_up, action, old, new):
             entity_type="follow_up",
             entity_id=follow_up.id,
             field_name=field,
-            old_value=old.get(field),
-            new_value=new.get(field),
+            old_value=None if old.get(field) is None else str(old[field]),
+            new_value=None if new.get(field) is None else str(new[field]),
         ))
 
 
@@ -69,7 +98,7 @@ def project_follow_ups(project_id):
             FollowUp.created_at.desc(), FollowUp.id.desc()
         ).all()
         return jsonify({"follow_ups": [_payload(row) for row in rows]}), 200
-    values, error = _validate(request.get_json(silent=True), creating=True)
+    values, error = _validate(request.get_json(silent=True), project_id=project_id, creating=True)
     if error:
         return jsonify({"error": error}), 400
     follow_up = FollowUp(project_id=project_id, **values)
@@ -95,7 +124,7 @@ def follow_up_detail(follow_up_id, project_id=None):
         db.session.delete(follow_up)
         db.session.commit()
         return "", 204
-    values, error = _validate(request.get_json(silent=True))
+    values, error = _validate(request.get_json(silent=True), project_id=follow_up.project_id)
     if error:
         return jsonify({"error": error}), 400
     for field, value in values.items():

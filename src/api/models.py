@@ -182,6 +182,8 @@ class FollowUp(db.Model):
     asked_to = db.Column(db.String(255), nullable=False)
     question = db.Column(db.Text, nullable=False)
     reply = db.Column(db.Text)
+    task_id = db.Column(db.Integer, db.ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True)
+    remind_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
     updated_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now(), onupdate=db.func.now())
 
