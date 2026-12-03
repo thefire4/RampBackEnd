@@ -29,6 +29,10 @@ Run `SQL_Setup.sql` in MySQL to create the database and tables.
 - `PATCH /api/bom-lines/<line_id>` updates one or more editable BOM fields.
   The nullable `category` field accepts `Fabrics`, `Zippers`, `Trims`, or
   `Packaging`; imports infer it from recognizable section headings or line names.
+  `tracking_number`, `received` (boolean), and `received_date` (YYYY-MM-DD or
+  null) are also editable. Every BOM line returns a calculated status: `Incomplete`,
+  `Received`, `In Transit`, `Awaiting customer`, or `BTU Sourcing`, in that
+  precedence order.
 - `PATCH /api/projects/<project_id>` updates project details. It accepts
   `name`, `stage` (or `status`), `style_no`, `po_no`, `project_date`, `customer`,
   `size_range`, `season`, `fabric_yarn`, `designer`, `weight`, and
@@ -60,4 +64,5 @@ delete records old and new values in `project_change_log` and returns the update
 `migrations/001_bom_line_audit.sql`, `migrations/003_project_archiving.sql`, and
 `migrations/004_vendors.sql`, and `migrations/005_tasks.sql` if they have not
 already been applied, plus `migrations/009_bom_line_category.sql` for BOM line
-categories. For a fresh database, use `SQL_Setup.sql`.
+categories and `migrations/010_bom_line_tracking.sql` for tracking and received
+fields. For a fresh database, use `SQL_Setup.sql`.

@@ -18,7 +18,7 @@ from src.api.services.provenance import PROJECT_FIELDS, MATERIAL_FIELDS, MEASURE
 
 from src.api.services.document_import import import_uploaded_document
 from src.api.services.import_errors import DocumentImportError
-from src.api.services.tasks import sync_project_tasks
+from src.api.services.tasks import missing_bom_fields, sync_project_tasks
 
 projects_bp = Blueprint("projects", __name__)
 
@@ -61,6 +61,7 @@ MATERIAL_FIELD_LENGTHS = {
     "color": 50,
     "category": 20,
     "supplied_by": 255,
+    "tracking_number": 255,
     "approvals_needed": 1000,
 }
 PROJECT_FIELDS = {
@@ -204,9 +205,25 @@ def _material_payload(material: ProjectMaterial) -> dict:
         "notes": material.notes,
         "supplied_by": material.supplied_by,
         "required_arrival": material.required_arrival.isoformat() if material.required_arrival else None,
+        "tracking_number": material.tracking_number,
+        "received": material.received,
+        "received_date": material.received_date.isoformat() if material.received_date else None,
+        "status": _material_status(material),
         "sourcing_status": material.sourcing_status,
         "approvals_needed": material.approvals_needed,
     }
+
+
+def _material_status(material: ProjectMaterial) -> str:
+    if missing_bom_fields(material):
+        return "Incomplete"
+    if material.received:
+        return "Received"
+    if material.tracking_number and material.tracking_number.strip():
+        return "In Transit"
+    if (material.supplied_by or "").strip().casefold() == "customer":
+        return "Awaiting customer"
+    return "BTU Sourcing"
 
 
 def _image_mimetype(project_file: ProjectFile) -> Optional[str]:
@@ -275,6 +292,25 @@ def _validate_material_changes(
             except ValueError:
                 return None, "required_arrival must be a valid date in YYYY-MM-DD format."
             normalized[field] = parsed
+            continue
+        if field == "received_date":
+            if value is None or isinstance(value, str) and not value.strip():
+                normalized[field] = None
+                continue
+            if not isinstance(value, str):
+                return None, "received_date must be a date in YYYY-MM-DD format or null."
+            try:
+                parsed = date.fromisoformat(value)
+                if parsed.isoformat() != value:
+                    raise ValueError
+            except ValueError:
+                return None, "received_date must be a valid date in YYYY-MM-DD format."
+            normalized[field] = parsed
+            continue
+        if field == "received":
+            if not isinstance(value, bool):
+                return None, "received must be true or false."
+            normalized[field] = value
             continue
         if field == "sourcing_status":
             if isinstance(value, str):
@@ -977,7 +1013,7 @@ def project_source_payload(project):
         return serialize_values(entity, fields, {s.field: s for s in sources if s.entity_type == kind and s.entity_id == entity.id})
     payload = _project_payload(project)
     payload["fields"] = values(project, "project", PROJECT_FIELDS)
-    payload["materials"] = [{"id": m.id, "colorway_id": c.id, "fields": values(m, "material", MATERIAL_FIELDS)} for c in project.colorways for m in c.materials]
+    payload["materials"] = [{"id": m.id, "colorway_id": c.id, "status": _material_status(m), "fields": values(m, "material", MATERIAL_FIELDS)} for c in project.colorways for m in c.materials]
     payload["measurements"] = [{"id": p.id, "fields": values(p, "measurement", MEASUREMENT_FIELDS)} for p in project.measurement_points]
     return payload
 
