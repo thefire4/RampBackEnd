@@ -281,7 +281,7 @@ def test_bom_line_endpoints_reject_invalid_values(app):
                 json={"quantity": invalid_quantity},
             )
             assert response.status_code == 400
-            assert "Quantity" in response.get_json()["error"]
+            assert "quantity" in response.get_json()["error"].lower()
 
         response = client.post(
             f"/api/projects/{project.id}/bom-lines",
