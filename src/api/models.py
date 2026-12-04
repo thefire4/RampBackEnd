@@ -85,6 +85,16 @@ class Vendor(db.Model):
     bom_lines = db.relationship("ProjectMaterial", back_populates="vendor")
 
 
+class Customer(db.Model):
+    __tablename__ = "customers"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(255), nullable=False)
+    contact_name = db.Column(db.String(255))
+    email = db.Column(db.String(255))
+    phone = db.Column(db.String(50))
+    notes = db.Column(db.Text)
+
 class ProjectMaterial(db.Model):
     __tablename__ = "project_materials"
 
@@ -162,6 +172,20 @@ class Task(db.Model):
 
     bom_line = db.relationship("ProjectMaterial")
     owner = db.relationship("User")
+
+
+class FollowUp(db.Model):
+    __tablename__ = "follow_ups"
+
+    id = db.Column(db.Integer, primary_key=True)
+    project_id = db.Column(db.Integer, db.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    asked_to = db.Column(db.String(255), nullable=False)
+    question = db.Column(db.Text, nullable=False)
+    reply = db.Column(db.Text)
+    task_id = db.Column(db.Integer, db.ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True)
+    remind_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    updated_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now(), onupdate=db.func.now())
 
 
 class ProjectChangeLog(db.Model):
