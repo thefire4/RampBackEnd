@@ -10,7 +10,7 @@ from sqlalchemy import case, func, or_
 from sqlalchemy import MetaData, Table, inspect
 
 from src.api.extensions import db
-from src.api.lib.material_fields import BOM_CATEGORIES, SOURCING_STATUSES
+from src.api.lib.material_fields import BOM_CATEGORIES, RESPONSIBLE_PARTIES, SOURCING_STATUSES
 
 from src.api.models import Project, ProjectChangeLog, ProjectColor, ProjectMaterial, ProjectFile, PointsMeasured, Task, ValueSource, User, Vendor
 from src.api.decorators import admin_required
@@ -393,6 +393,20 @@ def _validate_material_changes(
         if field == "received":
             if not isinstance(value, bool):
                 return None, "received must be true or false."
+            normalized[field] = value
+            continue
+        if field == "supplied_by":
+            if isinstance(value, str):
+                value = value.strip() or None
+            if value is not None:
+                # Any capitalization is accepted and saved as "Customer" or "BTU"
+                match = next(
+                    (p for p in RESPONSIBLE_PARTIES if isinstance(value, str) and p.casefold() == value.casefold()),
+                    None,
+                )
+                if match is None:
+                    return None, f"supplied_by must be one of: {', '.join(RESPONSIBLE_PARTIES)}, or null."
+                value = match
             normalized[field] = value
             continue
         if field == "sourcing_status":

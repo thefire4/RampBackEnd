@@ -43,7 +43,7 @@ def test_bom_status_precedence(
     project_id, material_id = complete_bom_line
     changes = {
         "supplier": None if incomplete else "Mill",
-        "supplied_by": "Customer" if is_customer else "Factory",
+        "supplied_by": "Customer" if is_customer else "BTU",
         "tracking_number": "TRACK-1" if has_tracking else None,
         "received": received,
         "received_date": "2026-12-01" if received else None,

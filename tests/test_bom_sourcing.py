@@ -6,7 +6,7 @@ from src.api.extensions import db
 from src.api.models import Project, ProjectColor, ProjectMaterial, ProjectChangeLog, ValueSource
 
 FIELDS = ('supplied_by', 'required_arrival', 'sourcing_status', 'approvals_needed')
-VALUES = {'supplied_by': 'Factory A', 'required_arrival': '2027-02-20',
+VALUES = {'supplied_by': 'BTU', 'required_arrival': '2027-02-20',
           'sourcing_status': 'awaiting', 'approvals_needed': 'Lab dip and bulk sample approval'}
 
 
@@ -38,7 +38,7 @@ def test_sourcing_is_saved_returned_and_audited(employee_client, part, kind, sta
     db.session.remove()
     saved = db.session.get(ProjectMaterial, part[2])
     assert saved.required_arrival == date(2027, 2, 20)
-    assert saved.supplied_by == 'Factory A'
+    assert saved.supplied_by == 'BTU'
     assert saved.sourcing_status == status
     assert saved.approvals_needed == VALUES['approvals_needed']
     detail = employee_client.get(f'/api/projects/{part[0]}/materials/{part[2]}').json['material']
@@ -70,6 +70,7 @@ def test_text_and_nulls_round_trip(employee_client, part, kind):
 
 @pytest.mark.parametrize(('field', 'value'), [
     ('supplied_by', 5), ('supplied_by', True), ('supplied_by', 'x' * 256),
+    ('supplied_by', 'Factory A'), ('supplied_by', ['BTU']),
     ('required_arrival', '2027-02-30'), ('required_arrival', '02/20/2027'),
     ('required_arrival', '20270220'), ('required_arrival', '2027-02-20T10:00:00'),
     ('required_arrival', 20270220), ('required_arrival', True),
@@ -102,11 +103,11 @@ def test_new_line_accepts_sourcing_and_defaults_are_null(employee_client, part):
 
 def test_optional_text_trimming_and_empty_values(employee_client, part):
     response = employee_client.patch(endpoint('bom', part), json={
-        'supplied_by': '  Factory B  ', 'sourcing_status': ' delayed ', 'required_arrival': '',
+        'supplied_by': '  customer  ', 'sourcing_status': ' delayed ', 'required_arrival': '',
         'approvals_needed': '  Fabric approval\nBulk sample sign-off  ',
     })
     assert response.status_code == 200
-    assert response.json['material']['supplied_by'] == 'Factory B'
+    assert response.json['material']['supplied_by'] == 'Customer'
     assert response.json['material']['approvals_needed'] == 'Fabric approval\nBulk sample sign-off'
     assert response.json['material']['sourcing_status'] == 'delayed'
     response = employee_client.patch(endpoint('bom', part), json={'supplied_by': '', 'sourcing_status': '', 'approvals_needed': '  '})
