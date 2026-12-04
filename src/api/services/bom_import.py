@@ -9,6 +9,7 @@ from src.api.lib.material_fields import is_colorway_column, match_bom_field, nor
 from src.api.extensions import db
 from src.api.models import Project, ProjectColor, ProjectMaterial
 from src.api.services.import_errors import DocumentImportError
+from src.api.services.measurements_import import _find_measurement_header
 from src.api.services.spreadsheet_utils import (
     cell_text as spreadsheet_cell_text,
     find_header_row,
@@ -38,13 +39,25 @@ def import_bom_from_file(
     project: Project,
     *,
     file_name: Optional[str] = None,
+    allow_missing: bool = False,
 ) -> BomImportResult:
     file_name = file_name or path.name
     sheet_names = pick_sheet_names(path, ("bill of material", "bom"))
     last_error: Optional[str] = None
+    parsing_error = False
     for sheet_name in sheet_names:
         try:
             rows = load_sheet_rows(path, sheet_name)
+            # Measurement tables share aliases such as code/notes/size with BOMs.
+            # Explicit POM headers identify specs even when no BOM tab exists.
+            measurement_header = _find_measurement_header(rows)
+            if measurement_header is not None:
+                header_row, _, name_col, *_ = measurement_header
+                cells = next(row for number, row in rows if number == header_row)
+                if normalize_header(cells[name_col]) in {
+                    "points measured", "point name", "measurement",
+                }:
+                    continue
             header = find_header_row(rows)
             if header is None:
                 last_error = f"No BOM header row found in sheet '{sheet_name}'."
@@ -74,7 +87,10 @@ def import_bom_from_file(
         except DocumentImportError:
             raise
         except Exception as exc:
+            parsing_error = True
             last_error = str(exc)
+    if allow_missing and not parsing_error:
+        return BomImportResult()
     raise DocumentImportError(
         last_error or "Could not locate a bill of materials in this file."
     )

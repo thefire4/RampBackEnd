@@ -72,6 +72,7 @@ def _file_payload(file):
         "file_type": file.file_type,
         "source_sheet": file.source_sheet,
         "source_file_id": file.source_file_id,
+        **_file_content_flags(file),
         "url": f"/api/files/{file.id}",
         "created_at": _iso(getattr(file, "created_at", None)),
     }
@@ -210,3 +211,39 @@ def get_file(file_id):
     response.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+
+def _file_content_flags(file):
+    return {
+        "has_illustrations": file.has_illustrations,
+        "has_measurements": file.has_measurements,
+        "has_bom": file.has_bom,
+    }
+
+
+@project_detail_bp.get("/projects/<int:project_id>/files/<int:file_id>/content-flags")
+@login_required
+def get_file_content_flags(project_id, file_id):
+    file = ProjectFile.query.filter_by(project_id=project_id, id=file_id).first()
+    if file is None:
+        return jsonify(error="Project file not found."), 404
+    return jsonify(file_id=file.id, project_id=project_id, **_file_content_flags(file)), 200
+
+
+@project_detail_bp.get("/projects/<int:project_id>/file-content-summary")
+@login_required
+def get_project_file_content_summary(project_id):
+    if db.session.get(Project, project_id) is None:
+        return jsonify(error="Project not found."), 404
+    flags = db.session.query(
+        db.func.max(ProjectFile.has_bom),
+        db.func.max(ProjectFile.has_measurements),
+        db.func.max(ProjectFile.has_illustrations),
+    ).filter(ProjectFile.project_id == project_id).one()
+    return jsonify(
+        project_id=project_id,
+        has_bom_files=bool(flags[0]),
+        has_measurement_files=bool(flags[1]),
+        has_image_files=bool(flags[2]),
+    ), 200

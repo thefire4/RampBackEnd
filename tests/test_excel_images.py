@@ -62,11 +62,11 @@ def test_upload_extracts_sketches_skips_icons_and_serves_images(app, employee_cl
     assert served.data == png((400, 400))
 
 
-@pytest.mark.parametrize(('filename', 'tab', 'count'), [
-    ("DW11038_M's Snowcrest_Shirt Jac_ REV2 BTUSA PO 1654 07.10.2026 (2).xlsx", 'FRONT', 18),
-    ('NS008C_Zip Jacket (2).xlsm', 'Sketch', 3),
+@pytest.mark.parametrize(('filename', 'tab', 'count', 'has_measurements'), [
+    ("DW11038_M's Snowcrest_Shirt Jac_ REV2 BTUSA PO 1654 07.10.2026 (2).xlsx", 'FRONT', 18, True),
+    ('NS008C_Zip Jacket (2).xlsm', 'Sketch', 3, False),
 ])
-def test_sample_tech_pack_upload_saves_its_sketches(employee_client, filename, tab, count):
+def test_sample_tech_pack_upload_saves_its_sketches(employee_client, filename, tab, count, has_measurements):
     path = FILES / filename
     response = employee_client.post('/api/projects/import', data={'file': (io.BytesIO(path.read_bytes()), filename)})
     assert response.status_code == 201, response.json
@@ -83,6 +83,24 @@ def test_sample_tech_pack_upload_saves_its_sketches(employee_client, filename, t
     listed = employee_client.get(f'/api/projects/{project_id}/images').json['images']
     sketch = next(image for image in listed if image['source_sheet'] == tab)
     assert employee_client.get(sketch['url']).status_code == 200
+    flags = employee_client.get(
+        f"/api/projects/{project_id}/files/{response.json['file_id']}/content-flags"
+    )
+    assert flags.status_code == 200
+    assert flags.json == {
+        "project_id": project_id, "file_id": response.json["file_id"],
+        "has_bom": True, "has_measurements": has_measurements, "has_illustrations": True,
+    }
+    summary = employee_client.get(f"/api/projects/{project_id}/file-content-summary")
+    assert summary.status_code == 200
+    assert summary.json == {
+        "project_id": project_id, "has_bom_files": True,
+        "has_measurement_files": has_measurements, "has_image_files": True,
+    }
+    for image in saved:
+        assert image.has_illustrations is True
+        assert image.has_bom is False
+        assert image.has_measurements is False
     original = db.session.get(ProjectFile, response.json['file_id'])
     assert Path(original.file_path).read_bytes() == path.read_bytes()
 
