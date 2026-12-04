@@ -3,7 +3,7 @@ from datetime import date
 from flask_login import UserMixin
 from sqlalchemy import CheckConstraint
 from .extensions import db, login_manager
-from .lib.material_fields import SOURCING_STATUSES
+from .lib.material_fields import BOM_CATEGORIES, SOURCING_STATUSES
 
 
 class User(UserMixin, db.Model):
@@ -119,6 +119,7 @@ class ProjectMaterial(db.Model):
     material_size = db.Column(db.String(50))
     uom = db.Column(db.String(50))
     color = db.Column(db.String(50))
+    category = db.Column(db.Enum(*BOM_CATEGORIES, name="bom_category", create_constraint=True))
     notes = db.Column(db.Text)
     supplied_by = db.Column(db.String(255))
     required_arrival = db.Column(db.Date)

@@ -27,6 +27,8 @@ Run `SQL_Setup.sql` in MySQL to create the database and tables.
 - `GET /api/projects/<project_id>/images/<file_id>` serves the full-size image.
   Missing files return `404`; files that cannot be opened return `500`.
 - `PATCH /api/bom-lines/<line_id>` updates one or more editable BOM fields.
+  The nullable `category` field accepts `Fabrics`, `Zippers`, `Trims`, or
+  `Packaging`; imports infer it from recognizable section headings or line names.
 - `PATCH /api/projects/<project_id>` updates project details. It accepts
   `name`, `stage` (or `status`), `style_no`, `po_no`, `project_date`, `customer`,
   `size_range`, `season`, `fabric_yarn`, `designer`, `weight`, and
@@ -57,4 +59,5 @@ delete records old and new values in `project_change_log` and returns the update
 `missing_bom_items` count. For an existing database, apply
 `migrations/001_bom_line_audit.sql`, `migrations/003_project_archiving.sql`, and
 `migrations/004_vendors.sql`, and `migrations/005_tasks.sql` if they have not
-already been applied. For a fresh database, use `SQL_Setup.sql`.
+already been applied, plus `migrations/009_bom_line_category.sql` for BOM line
+categories. For a fresh database, use `SQL_Setup.sql`.

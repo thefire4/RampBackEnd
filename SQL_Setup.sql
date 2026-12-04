@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS project_materials (
     material_size VARCHAR(50),
     uom VARCHAR(50),
     color VARCHAR(50),
+    category ENUM('Fabrics', 'Zippers', 'Trims', 'Packaging') NULL,
     notes TEXT,
     supplied_by VARCHAR(255) NULL,
     required_arrival DATE NULL,

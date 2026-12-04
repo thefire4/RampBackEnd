@@ -10,7 +10,7 @@ from sqlalchemy import case, func, or_
 from sqlalchemy import MetaData, Table, inspect
 
 from src.api.extensions import db
-from src.api.lib.material_fields import SOURCING_STATUSES
+from src.api.lib.material_fields import BOM_CATEGORIES, SOURCING_STATUSES
 
 from src.api.models import Project, ProjectChangeLog, ProjectColor, ProjectMaterial, ProjectFile, PointsMeasured, Task, ValueSource, User, Vendor
 from src.api.decorators import admin_required
@@ -59,6 +59,7 @@ MATERIAL_FIELD_LENGTHS = {
     "material_size": 50,
     "uom": 50,
     "color": 50,
+    "category": 20,
     "supplied_by": 255,
     "approvals_needed": 1000,
 }
@@ -199,6 +200,7 @@ def _material_payload(material: ProjectMaterial) -> dict:
         "material_size": material.material_size,
         "uom": material.uom,
         "color": material.color,
+        "category": material.category,
         "notes": material.notes,
         "supplied_by": material.supplied_by,
         "required_arrival": material.required_arrival.isoformat() if material.required_arrival else None,
@@ -279,6 +281,13 @@ def _validate_material_changes(
                 value = value.strip() or None
             if value is not None and value not in SOURCING_STATUSES:
                 return None, f"sourcing_status must be one of: {', '.join(SOURCING_STATUSES)}, or null."
+            normalized[field] = value
+            continue
+        if field == "category":
+            if isinstance(value, str):
+                value = value.strip() or None
+            if value is not None and value not in BOM_CATEGORIES:
+                return None, f"category must be one of: {', '.join(BOM_CATEGORIES)}, or null."
             normalized[field] = value
             continue
         if field == "vendor_id":

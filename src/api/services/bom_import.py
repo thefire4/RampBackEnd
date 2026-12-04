@@ -25,6 +25,52 @@ def _bom_cell_text(value):
     return None if text is not None and text.casefold() in {'n/a', 'tbd'} else text
 
 
+def _category_from_section(value: Any) -> Optional[str]:
+    normalized = normalize_header(value).rstrip(":")
+    labels = {
+        "fabric": "Fabrics",
+        "fabrics": "Fabrics",
+        "zipper": "Zippers",
+        "zippers": "Zippers",
+        "trim": "Trims",
+        "trims": "Trims",
+        "thread": "Trims",
+        "packaging": "Packaging",
+        "label": "Packaging",
+        "labels": "Packaging",
+        "labels & packaging": "Packaging",
+        "labels and packaging": "Packaging",
+    }
+    return labels.get(normalized)
+
+
+def _category_from_material_name(value: Optional[str]) -> Optional[str]:
+    normalized = normalize_header(value)
+    if not normalized:
+        return None
+
+    terms = (
+        (("zipper", "zip"), "Zippers"),
+        (("fabric", "shell", "lining", "interlining", "fleece", "jersey"), "Fabrics"),
+        (("trim", "thread", "button", "snap", "elastic", "drawcord", "cord", "buckle",
+          "eyelet", "rivet", "toggle", "hook and loop"), "Trims"),
+        (("packaging", "label", "hangtag", "hang tag", "polybag", "carton", "sticker"), "Packaging"),
+    )
+    for words, category in terms:
+        if any(word in normalized for word in words):
+            return category
+    return None
+
+
+def _section_category_from_row(row: tuple[Any, ...]) -> Optional[str]:
+    categories = {
+        category
+        for value in row
+        if (category := _category_from_section(_bom_cell_text(value))) is not None
+    }
+    return categories.pop() if len(categories) == 1 else None
+
+
 @dataclass
 class BomImportResult:
     materials_created: int = 0
@@ -71,6 +117,7 @@ def import_bom_from_file(
                     rows,
                     header_row_number,
                     field_map,
+                    raw_headers,
                     color_columns,
                     file_name=file_name,
                     sheet_name=sheet_name,
@@ -210,10 +257,12 @@ def _create_material(
     colorway: ProjectColor,
     payload: dict[str, Any],
     *,
+    category: Optional[str],
     file_name: str,
     row_number: int,
 ) -> ProjectMaterial:
     notes_payload = dict(payload)
+    source_payload = {**payload, "category": category} if category is not None else payload
     material = ProjectMaterial(
         colorway=colorway,
         name=payload.get("name"),
@@ -226,13 +275,14 @@ def _create_material(
         material_size=payload.get("material_size"),
         uom=payload.get("uom"),
         color=payload.get("color"),
+        category=category,
         notes=_compose_notes(notes_payload),
         import_source_file=file_name,
         import_source_row=row_number,
         import_field_sources=_field_sources(
             file_name=file_name,
             row_number=row_number,
-            payload=payload,
+            payload=source_payload,
         ),
     )
     colorway.materials.append(material)
@@ -254,6 +304,7 @@ def _import_wide_bom(
     rows: list[tuple[int, tuple[Any, ...]]],
     header_row_number: int,
     field_map: dict[int, str],
+    raw_headers: dict[int, str],
     color_columns: list[tuple[int, str]],
     *,
     file_name: str,
@@ -261,6 +312,7 @@ def _import_wide_bom(
 ) -> BomImportResult:
     result = BomImportResult(sheet_name=sheet_name)
     colorway_cache: dict[str, ProjectColor] = {}
+    current_category = _section_category_from_row(tuple(raw_headers.values())) if raw_headers else None
 
     for row_number, row in rows:
         if row_number <= header_row_number:
@@ -270,9 +322,17 @@ def _import_wide_bom(
         if _is_instruction_section(row, field_map):
             break
         if _is_repeated_header(row, field_map):
+            current_category = _section_category_from_row(row)
             continue
         base_payload = _build_row_payload(row, field_map)
         name = base_payload.get('name')
+        section_category = _category_from_section(name)
+        if section_category and not any(
+            base_payload.get(field)
+            for field in ("material", "supplier", "article_no", "quantity", "material_size", "uom", "location")
+        ):
+            current_category = section_category
+            continue
         if _should_skip_bom_row(name):
             result.skipped_rows.append(row_number)
             continue
@@ -296,6 +356,8 @@ def _import_wide_bom(
             _create_material(
                 colorway,
                 payload,
+                category=current_category or _category_from_material_name(name)
+                or _category_from_section(base_payload.get("category")),
                 file_name=file_name,
                 row_number=row_number,
             )
@@ -321,6 +383,7 @@ def _import_long_bom(
     result = BomImportResult(sheet_name=sheet_name)
     color_columns = _detect_colorway_columns(raw_headers, field_map)
     colorway_cache: dict[str, ProjectColor] = {}
+    current_category = _section_category_from_row(tuple(raw_headers.values())) if raw_headers else None
 
     for row_number, row in rows:
         if row_number <= header_row_number:
@@ -330,10 +393,18 @@ def _import_long_bom(
         if _is_instruction_section(row, field_map):
             break
         if _is_repeated_header(row, field_map):
+            current_category = _section_category_from_row(row)
             continue
 
         base_payload = _build_row_payload(row, field_map)
         name = base_payload.get("name") or (_bom_cell_text(row[0]) if row else None)
+        section_category = _category_from_section(name)
+        if section_category and not any(
+            base_payload.get(field)
+            for field in ("material", "supplier", "article_no", "quantity", "material_size", "uom", "location")
+        ):
+            current_category = section_category
+            continue
         if _should_skip_bom_row(name):
             result.skipped_rows.append(row_number)
             continue
@@ -376,6 +447,8 @@ def _import_long_bom(
             _create_material(
                 colorway,
                 payload,
+                category=current_category or _category_from_material_name(name)
+                or _category_from_section(base_payload.get("category")),
                 file_name=file_name,
                 row_number=row_number,
             )
